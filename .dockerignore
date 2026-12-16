@@ -4,3 +4,4 @@
 !src/
 !web/
 !gateway.sh
+!GatewayAgent.java

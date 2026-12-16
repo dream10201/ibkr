@@ -32,16 +32,25 @@ mode = "dry_run"
 quote_source = "longbridge"
 ```
 
-手动登录时可留空 `secrets/` 目录。自动登录时在目录下同时创建以下两个文件，每个文件只写一行，用户名和密码不能含空白字符。仅允许运行容器的用户读取这些文件。
+手动登录时可留空 `secrets/` 目录。自动登录时在目录下创建以下文件，用户名和密码必须同时提供。每个文件只写一行，不能含空白字符。仅允许运行容器的用户读取这些文件。
 
 | 文件 | 用途 |
 | --- | --- |
 | `ibkr_username` | IBKR 登录用户名，与账户编号分开填写 |
 | `ibkr_password` | IBKR 登录密码 |
+| `ibkr_totp_secret` | 可选，Mobile Authenticator 密钥，用于自动填写验证码 |
 
-多种二次验证方式并存时，可以用环境变量 `IBKR_2FA_DEVICE` 指定登录窗口中显示的完整选项名称。按提示在手机上确认 IB Key，或在 Gateway 窗口输入当次验证码。
+提供 `ibkr_totp_secret` 后，登录固定使用 Mobile Authenticator，由程序计算并填写验证码。密钥是在 Client Portal [启用验证器](https://www.ibkrguides.com/clientportal/sls/activate-mobile-authenticator-app.htm)时二维码下方的字符串。重新启用会使旧密钥失效，需同时更新手机验证器和此文件，然后重启容器。
 
-内置网关按纽约时间每天 23:45 自动重启，周日 11:00 重新发起登录。IBKR 可能要求本人重新认证，参见[网关认证说明](https://www.interactivebrokers.com/docs/third-party-integrations/tws-settings/daily-weekly-reauthentication)。
+宿主机需要开启时间同步。连续 3 次提交后仍未登录成功时暂停自动填写，避免账户被锁定。此时可在网关窗口手动输入验证码，或修正密钥后重启容器。
+
+密钥和密码保存在同一台主机，主机被入侵时二次验证不再起保护作用。建议[添加单独的用户](https://www.ibkrguides.com/clientportal/uar/addingauser.htm)供程序登录，只授予所需权限。
+
+未提供密钥时，在手机上确认 IB Key，或在网关窗口输入当次验证码。多种方式并存时，可以用环境变量 `IBKR_2FA_DEVICE` 指定登录窗口中显示的完整选项名称。
+
+同一用户名在其他设备登录时，网关会让出会话，5 分钟后自动抢回，对方随即断开。需要长时间使用手机或 TWS 时，先停止容器或改用单独的用户。
+
+内置网关按纽约时间每天 23:45 自动重启并沿用会话，周日 11:00 重新登录并再次进行二次验证，参见[网关认证说明](https://www.interactivebrokers.com/docs/third-party-integrations/tws-settings/daily-weekly-reauthentication)。
 
 **外部网关**是配置文件的默认选项。保持 `embedded = false`，填入已登录的 IB Gateway 或 TWS 的 API 地址和账户编号，并启用 API 连接。无需向容器提供登录凭据。
 

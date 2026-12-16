@@ -6,6 +6,12 @@ COPY src/ src/
 COPY web/ web/
 RUN cargo build --release --locked
 
+FROM docker.io/library/eclipse-temurin:25-jdk AS agent
+WORKDIR /src
+COPY GatewayAgent.java ./
+RUN javac --release 17 GatewayAgent.java \
+    && echo 'Premain-Class: GatewayAgent' | jar cfm agent.jar /dev/stdin *.class
+
 FROM scratch AS ibc-release
 ADD https://api.github.com/repos/IbcAlpha/IBC/releases/latest /ibc.json
 
@@ -38,6 +44,15 @@ RUN set -eu; \
     dest=/opt/Jts/ibgateway/standalone; \
     sh gateway.sh -q -dir "$dest"; \
     test -x "$dest/jre/bin/java"; \
+    unzip -p "$dest"/jars/twslaunch-[0-9]*.jar twslaunch/ji18n/LauncherLanguage.properties \
+        | sed 's/ *= */=/' > labels; \
+    for label in 'ib_token_protocol_name_4=Mobile Authenticator app' \
+        'Enter_mobile_authenticator_app_code=Enter Mobile Authenticator app code' \
+        'Continue_Login=Continue Login' \
+        'Reconnect_This_Session=Reconnect This Session' \
+        'Disconnect_Other_Session=Disconnect Other Session'; do \
+        grep -Fx "$label" labels; \
+    done; \
     mv "$dest/ibgateway" "$dest/ibgateway1"; \
     chmod -R a+rX /opt/Jts /opt/ibc
 
@@ -47,6 +62,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxtst6 libgtk-3-0t64 libasound2t64 libnss3 libgbm1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=gateway /opt/ /opt/
+COPY --from=agent /src/agent.jar /opt/agent.jar
 COPY gateway.sh /opt/gateway.sh
 COPY --from=build /src/target/release/ibkr /usr/local/bin/ibkr
 WORKDIR /data
