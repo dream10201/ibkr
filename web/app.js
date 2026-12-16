@@ -35,13 +35,13 @@ function empty(table, n, text) {
 function render({view:v,config:c,editable}) {
   const rows = v.stocks ?? c.stocks;
   const account = v.account ?? {};
-  set('mode',modes[c.mode]);
+  set('mode',modes[c.mode] + (c.embedded ? ' · 内置网关' : ''));
   el('mode').classList.toggle('live',c.mode === 'live');
   el('edit').hidden = !editable;
   set('updated', v.updated ? new Date(v.updated*1000).toLocaleTimeString() + ' 更新' : '');
   set('state',states[v.state]);
   el('banner').classList.toggle('ok',v.state === 'ready' && !c.error);
-  set('error',[v.error,v.retry_secs ? '自动重连中' : '',c.error && '配置未生效 · ' + c.error].filter(Boolean).join(' · '));
+  set('error',[v.error,v.retry_secs ? '自动重连中' : '',c.embedded && v.state === 'offline' && '请检查 Gateway 登录窗口或手机验证请求',c.error && '配置未生效 · ' + c.error].filter(Boolean).join(' · '));
   set('cost',amount(v.cost));
   set('cash',amount(account.cash));
   set('power',amount(account.buying_power));

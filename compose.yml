@@ -6,14 +6,18 @@ services:
     network_mode: host
     user: "${IBKR_UID:-1000}:${IBKR_GID:-1000}"
     read_only: true
+    tmpfs:
+      - /tmp:rw,mode=1777,nosuid,nodev
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
       - IBKR_ADMIN_SECRET
       - IBKR_LIVE_ACCOUNT
       - IBKR_LISTEN
+      - IBKR_2FA_DEVICE
     volumes:
       - ./data:/data
+      - ./secrets:/run/secrets:ro
     logging:
       options:
         max-size: 10m

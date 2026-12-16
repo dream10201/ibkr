@@ -24,6 +24,7 @@ jobs:
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
       - run: node --check web/app.js
+      - run: shellcheck gateway.sh
       - run: docker compose config --quiet
 
   image:
@@ -61,6 +62,24 @@ jobs:
           trap 'docker logs ibkr && docker rm -f ibkr' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:20017/healthz
           curl -fsS http://127.0.0.1:20017/api/status | jq -e '.config.mode == "dry_run"'
+      - name: Check embedded Gateway login screen offline
+        run: |
+          sed -i 's/^embedded = false/embedded = true/' data/config.toml
+          mkdir secrets
+          openssl rand -hex 4 > secrets/ibkr_vnc
+          echo offlinefixture > secrets/ibkr_username
+          openssl rand -hex 8 > secrets/ibkr_password
+          docker run -d --name gateway --network none --read-only --tmpfs /tmp:rw,mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$PWD/data:/data" -v "$PWD/secrets:/run/secrets:ro" "$IMAGE"
+          trap 'docker logs gateway; docker rm -f gateway' EXIT
+          for i in {1..60}; do
+            docker logs gateway 2>&1 | grep -qF 'IB Gateway 已触发模拟盘登录' && break
+            test "$(docker inspect -f '{{.State.Running}}' gateway)" = true
+            sleep 1
+          done
+          docker logs gateway 2>&1 | grep -qF 'IB Gateway 已触发模拟盘登录'
+          docker exec gateway bash -c 'head -c 3 </dev/tcp/127.0.0.1/5900' | grep -q RFB
       - uses: docker/login-action@v4
         if: github.event_name != 'pull_request'
         with:

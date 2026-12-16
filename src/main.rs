@@ -7,7 +7,7 @@ mod strategy;
 mod web;
 
 use anyhow::{Context, Result, ensure};
-use config::Config;
+use config::{Broker, Config, Mode};
 use serde_json::json;
 use std::{
     fs::{self, File},
@@ -121,6 +121,39 @@ async fn shutdown() -> Result<()> {
     Ok(())
 }
 
+async fn gateway(broker: Broker) -> Result<()> {
+    if !broker.embedded {
+        return std::future::pending().await;
+    }
+    drop(std::net::TcpListener::bind(&broker.address).context("内置网关端口已占用")?);
+    let status = tokio::process::Command::new("/usr/bin/xvfb-run")
+        .args([
+            "-a",
+            "/bin/bash",
+            "/opt/gateway.sh",
+            broker.gateway_mode(),
+            if broker.mode == Mode::DryRun {
+                "yes"
+            } else {
+                "no"
+            },
+        ])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LANG", "C.UTF-8")
+        .env("TZ", "America/New_York")
+        .env("HOME", "/data/gateway")
+        .env(
+            "IBKR_2FA_DEVICE",
+            std::env::var("IBKR_2FA_DEVICE").unwrap_or_default(),
+        )
+        .kill_on_drop(true)
+        .status()
+        .await
+        .context("无法启动内置网关")?;
+    anyhow::bail!("内置网关退出 {status}")
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_ansi(false).init();
@@ -134,7 +167,9 @@ async fn main() -> Result<()> {
     let cfg = Config::parse(&raw)?;
     Store::open(Path::new("ibkr.db"), &cfg)?;
     let (panel, channel) = web::Panel::new(&cfg, &raw)?;
+    let broker = cfg.broker.clone();
     tokio::select! {
+        result=gateway(broker)=>result,
         result=web::serve(panel.clone())=>result,
         result=supervise(cfg,raw,panel,channel)=>result,
         result=shutdown()=>result,

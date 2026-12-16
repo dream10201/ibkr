@@ -16,10 +16,22 @@ pub struct Config {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Broker {
+    #[serde(default)]
+    pub embedded: bool,
     pub address: String,
     pub client_id: i32,
     pub account: String,
     pub mode: Mode,
+}
+
+impl Broker {
+    pub fn gateway_mode(&self) -> &'static str {
+        if self.account.starts_with("DU") {
+            "paper"
+        } else {
+            "live"
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -81,6 +93,14 @@ impl Config {
             b.account.len() >= 3 && b.account.bytes().all(|c| c.is_ascii_alphanumeric()),
             "账户无效"
         );
+        if b.embedded {
+            let address = if b.gateway_mode() == "paper" {
+                "127.0.0.1:4002"
+            } else {
+                "127.0.0.1:4001"
+            };
+            ensure!(b.address == address, "内置网关地址必须为 {address}");
+        }
         match b.mode {
             Mode::Paper => ensure!(b.account.starts_with("DU"), "模拟盘仅接受 DU 账户"),
             Mode::Live => ensure!(
@@ -150,6 +170,24 @@ impl Config {
 #[cfg(test)]
 pub fn sample() -> Config {
     Config::parse(include_str!("../config.toml")).unwrap()
+}
+
+#[test]
+fn gateway_account_and_port_must_match() {
+    let raw = include_str!("../config.toml");
+    let legacy = raw.replace("embedded = false", "");
+    assert!(!Config::parse(&legacy).unwrap().broker.embedded);
+    let paper = raw.replace("embedded = false", "embedded = true");
+    assert_eq!(
+        Config::parse(&paper).unwrap().broker.gateway_mode(),
+        "paper"
+    );
+    assert!(Config::parse(&paper.replace("127.0.0.1", "192.168.0.1")).is_err());
+    let live = paper.replace("DU0000000", "U0000000");
+    assert!(Config::parse(&live).is_err());
+    let b = Config::parse(&live.replace("4002", "4001")).unwrap().broker;
+    assert_eq!(b.gateway_mode(), "live");
+    assert_eq!(b.mode, Mode::DryRun);
 }
 
 #[test]

@@ -28,6 +28,7 @@ pub struct Settings {
     #[serde(skip)]
     raw: String,
     mode: Mode,
+    embedded: bool,
     stocks: Vec<Value>,
     pub error: Option<String>,
 }
@@ -43,6 +44,7 @@ impl Settings {
         Self {
             raw: raw.to_owned(),
             mode: cfg.broker.mode,
+            embedded: cfg.broker.embedded,
             stocks,
             error: None,
         }
