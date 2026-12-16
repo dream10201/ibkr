@@ -34,7 +34,7 @@ pub struct Market {
     sessions: Vec<TradingSession>,
     zone: &'static time_tz::Tz,
     increments: Vec<(D, D)>,
-    pub quote: watch::Receiver<Option<Quote>>,
+    pub quote: watch::Receiver<Result<Option<Quote>, i32>>,
 }
 
 fn ceiling(increments: &[(D, D)], price: D) -> Result<D> {
@@ -111,32 +111,38 @@ impl Market {
             .generic_ticks([GenericTick::RT_TRADE_VOLUME])
             .subscribe()
             .await?;
-        let (tx, quote) = watch::channel(None::<Quote>);
+        let (tx, quote) = watch::channel(Ok(None::<Quote>));
         tasks.spawn(async move {
             let mut realtime = false;
             while let Some(item) = ticks.next().await {
-                match item? {
-                    SubscriptionItem::Data(TickTypes::MarketDataType(kind)) => {
+                match item {
+                    Err(Error::Notice(n)) if matches!(n.code, 354 | 10089 | 10168 | 10186) => {
+                        let _ = tx.send_replace(Err(n.code));
+                        tracing::warn!("缺少 API 实时行情权限 {n}");
+                        return Ok(());
+                    }
+                    Err(e) => return Err(e.into()),
+                    Ok(SubscriptionItem::Data(TickTypes::MarketDataType(kind))) => {
                         realtime = kind == MarketDataType::Realtime;
                         if !realtime {
-                            tx.send_replace(None);
+                            let _ = tx.send_replace(Ok(None));
                         }
                     }
-                    SubscriptionItem::Data(TickTypes::String(t))
+                    Ok(SubscriptionItem::Data(TickTypes::String(t)))
                         if realtime && t.tick_type == TickType::RtTrdVolume =>
                     {
                         if let Some(q) = Quote::parse(&t.value) {
                             tx.send_if_modified(|last| {
-                                if last.is_some_and(|old| old.timestamp > q.timestamp) {
+                                if matches!(last, Ok(Some(old)) if old.timestamp > q.timestamp) {
                                     return false;
                                 }
-                                *last = Some(q);
+                                *last = Ok(Some(q));
                                 true
                             });
                         }
                     }
-                    SubscriptionItem::Gap(g) => bail!("行情中断 {g}"),
-                    SubscriptionItem::Notice(n) => tracing::warn!("行情通知 {n}"),
+                    Ok(SubscriptionItem::Gap(g)) => bail!("行情中断 {g}"),
+                    Ok(SubscriptionItem::Notice(n)) => tracing::warn!("行情通知 {n}"),
                     _ => {}
                 }
             }

@@ -42,8 +42,9 @@ function render({view:v,config:c,editable,vnc}) {
   el('vnc').hidden = !vnc;
   set('updated', v.updated ? new Date(v.updated*1000).toLocaleTimeString() + ' 更新' : '');
   set('state',states[v.state]);
-  el('banner').classList.toggle('ok',v.state === 'ready' && !c.error);
-  set('error',[v.error,v.retry_secs ? '自动重连中' : '',c.embedded && v.state === 'offline' && '请检查 Gateway 登录窗口或手机验证请求',c.error && '配置未生效 · ' + c.error].filter(Boolean).join(' · '));
+  const denied = rows.filter(s => s.market_error).length;
+  el('banner').classList.toggle('ok',v.state === 'ready' && !c.error && !denied);
+  set('error',[v.error,v.retry_secs && '自动重连中',denied && denied + ' 个标的缺少 API 实时行情权限，请检查行情订阅和 API 确认书',c.error && '配置未生效 · ' + c.error].filter(Boolean).join(' · '));
   set('cost',amount(v.cost));
   set('cash',amount(account.cash));
   set('power',amount(account.buying_power));
@@ -59,7 +60,7 @@ function render({view:v,config:c,editable,vnc}) {
   for (const s of rows) {
     const row=stocks.insertRow(), d=s.decision, p=s.pending;
     cell(row,s.symbol,s.con_id);
-    cell(row,price(s.quote?.price),s.quote && new Date(s.quote.timestamp*1000).toLocaleTimeString());
+    cell(row,price(s.quote?.price),s.market_error ? '[' + s.market_error + '] 无行情权限' : s.quote && new Date(s.quote.timestamp*1000).toLocaleTimeString());
     cell(row,s.position ?? '—',s.position ? '均价 ' + price(Number(s.cost) / s.position) : '');
     cell(row,(s.lots?.length ?? '—') + ' / ' + s.max_lots,s.lots?.map(l=>l.quantity+' × '+price(l.price)).join(' · '));
     cell(row,price(d?.buy),s.trail?.low && '低点 '+price(s.trail.low),'buy');

@@ -26,7 +26,7 @@ fn blocked(
     grid: &Grid,
     broker: &Broker,
     open: bool,
-    quote: Option<Quote>,
+    quote: Result<Option<Quote>, i32>,
     now: i64,
 ) -> Option<&'static str> {
     let account = &broker.account;
@@ -50,6 +50,9 @@ fn blocked(
     if account.positions.get(&id).copied().unwrap_or_default() != f64::from(grid.quantity()) {
         return Some("券商持仓与本地不符");
     }
+    let Ok(quote) = quote else {
+        return Some("缺少 API 实时行情权限");
+    };
     if !open {
         return Some("休市");
     }
@@ -148,7 +151,7 @@ impl Session<'_> {
                 now.unix_timestamp(),
             );
             let mut decision = None;
-            if let Some(q) = quote
+            if let Ok(Some(q)) = quote
                 && reason.is_none()
             {
                 let signature = Grid::signature(cfg, stock)?;
@@ -211,7 +214,8 @@ impl Session<'_> {
                 decision = Some(d);
             }
             let g = &self.db.grids[&id];
-            rows.push(json!({"symbol":stock.symbol,"con_id":id,"open":open,"quote":quote,"reason":reason,
+            rows.push(json!({"symbol":stock.symbol,"con_id":id,"open":open,"reason":reason,
+                "quote":quote.ok().flatten(),"market_error":quote.err(),
                 "position":self.broker.account.positions.get(&id).copied().unwrap_or_default(),
                 "cost":g.cost(),"lots":g.lots,"max_lots":stock.max_lots,"trail":g.trail,"pending":g.pending,
                 "decision":decision}));
@@ -301,7 +305,18 @@ async fn connect(cfg: &Config, view: &watch::Sender<Value>) -> Result<()> {
             .max_reconnect_attempts(0)
             .connect_with_notice_stream(),
     )
-    .await??;
+    .await?
+    .map_err(|e| match &e {
+        Error::Io(io)
+            if cfg.broker.embedded && io.kind() == std::io::ErrorKind::ConnectionRefused =>
+        {
+            anyhow::Error::new(e).context(format!(
+                "内置 Gateway API {} 暂未接受连接，请检查网关启动和登录状态",
+                cfg.broker.address
+            ))
+        }
+        _ => e.into(),
+    })?;
     view.send_replace(json!({"state":"syncing"}));
     let mut session = Session {
         cfg,
@@ -371,15 +386,21 @@ mod tests {
         let s = &cfg.stocks[0];
         let g = Grid::default();
         let mut b = Broker::default();
-        let q = Some(Quote {
+        let q = Ok(Some(Quote {
             price: D::ONE,
             timestamp: 1000,
-        });
+        }));
         assert!(blocked(&cfg, s, &g, &b, true, q, 1000).is_some());
         b.account.ready = true;
         b.account.positions_ready = true;
         b.account.updated = 1000;
         assert!(blocked(&cfg, s, &g, &b, true, q, 1000).is_none());
+        for open in [true, false] {
+            assert_eq!(
+                blocked(&cfg, s, &g, &b, open, Err(10089), 1000),
+                Some("缺少 API 实时行情权限")
+            );
+        }
         assert!(blocked(&cfg, s, &g, &b, true, q, 1020).is_some());
         assert!(blocked(&cfg, s, &g, &b, false, q, 1000).is_some());
         b.account.positions.insert(s.con_id, 1.0);
