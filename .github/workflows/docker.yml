@@ -60,7 +60,7 @@ jobs:
           docker run -d --name ibkr --user "$(id -u):$(id -g)" -v "$PWD/data:/data" \
             -e IBKR_LISTEN=0.0.0.0:20017 -p 127.0.0.1:20017:20017 "$IMAGE"
           trap 'docker logs ibkr && docker rm -f ibkr' EXIT
-          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:20017/healthz
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors --max-time 3 http://127.0.0.1:20017/healthz
           curl -fsS http://127.0.0.1:20017/api/status | jq -e '.config.mode == "dry_run"'
       - name: Check embedded Gateway login screen offline
         run: |
