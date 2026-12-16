@@ -12,6 +12,9 @@ ADD https://api.github.com/repos/IbcAlpha/IBC/releases/latest /ibc.json
 FROM docker.io/library/debian:trixie-slim AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl jq unzip
 WORKDIR /tmp
+RUN apt-get download novnc && dpkg-deb -x novnc_*.deb novnc \
+    && mkdir /opt/novnc && cd novnc/usr/share \
+    && cp -r novnc/core novnc/vendor doc/novnc/copyright /opt/novnc/
 COPY --from=ibc-release /ibc.json ibc.json
 RUN set -eu; \
     jq -e '.assets[] | select(.name | test("^IBCLinux-.+[.]zip$"))' ibc.json > asset.json; \

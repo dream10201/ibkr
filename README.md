@@ -37,9 +37,9 @@ mode = "dry_run"
 | --- | --- |
 | `ibkr_username` | IBKR 登录用户名，与账户编号分开填写 |
 | `ibkr_password` | 登录密码，与用户名同时提供时自动提交登录 |
-| `ibkr_vnc` | 8 位英文字母或数字，提供后开启本机 VNC 登录窗口 |
+| `ibkr_vnc` | 8 位英文字母或数字，提供后在交易面板启用 noVNC |
 
-首次使用建议设置 VNC 密码。仅提供 `ibkr_vnc` 时，可在 VNC 窗口手动登录。多种二次验证方式并存时，可以用环境变量 `IBKR_2FA_DEVICE` 指定登录窗口中显示的完整选项名称。按提示在手机上确认 IB Key，或在 Gateway 窗口输入当次验证码。
+首次使用建议设置 VNC 密码。仅提供 `ibkr_vnc` 时，可在浏览器中手动登录。多种二次验证方式并存时，可以用环境变量 `IBKR_2FA_DEVICE` 指定登录窗口中显示的完整选项名称。按提示在手机上确认 IB Key，或在 Gateway 窗口输入当次验证码。
 
 内置网关按纽约时间每天 23:45 自动重启，周日 11:00 重新发起登录。IBKR 可能要求本人重新认证，参见[网关认证说明](https://www.interactivebrokers.com/docs/third-party-integrations/tws-settings/daily-weekly-reauthentication)。
 
@@ -65,10 +65,12 @@ podman run -d --name ibkr --restart unless-stopped \
   ghcr.io/dream10201/ibkr:latest
 ```
 
-打开 [交易面板](http://127.0.0.1:20017)，确认连接状态、持仓、报价时间和当前决策。内置网关的 VNC 地址为 `127.0.0.1:5900`。在 NAS 上运行时，可从本地电脑通过 SSH 访问这两个端口。
+打开 [交易面板](http://127.0.0.1:20017)，确认连接状态、持仓、报价时间和当前决策。使用内置网关且启动时已提供 `ibkr_vnc` 时，点击右上角的**网关窗口**，输入 VNC 密码即可查看和操作 IB Gateway。关闭窗口只会断开浏览器连接。
+
+noVNC 与面板共用端口，无需映射 5900。在 NAS 上运行时，可从本地电脑通过 SSH 转发面板端口。使用 HTTPS 反向代理时，请保留原始 `Host` 并为 `/api/vnc` 启用 WebSocket 转发。
 
 ```bash
-ssh -N -L 20017:127.0.0.1:20017 -L 5900:127.0.0.1:5900 user@nas
+ssh -N -L 20017:127.0.0.1:20017 user@nas
 ```
 
 ## 交易模式

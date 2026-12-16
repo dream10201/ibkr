@@ -10,6 +10,7 @@ async function request(path, options = {}) {
   const result = await fetch('/api/' + path, {...options, headers:{'X-Admin-Secret':token,'Content-Type':'application/json'}});
   if (result.status === 401) {
     if (el('editor').open) el('editor').close();
+    if (el('gateway').open) el('gateway').close();
     if (!el('login').open) el('login').showModal();
     if (token) el('login').querySelector('p').textContent = '密钥无效';
     throw Error('请登录');
@@ -32,12 +33,13 @@ function empty(table, n, text) {
   td.textContent = text;
 }
 
-function render({view:v,config:c,editable}) {
+function render({view:v,config:c,editable,vnc}) {
   const rows = v.stocks ?? c.stocks;
   const account = v.account ?? {};
   set('mode',modes[c.mode] + (c.embedded ? ' · 内置网关' : ''));
   el('mode').classList.toggle('live',c.mode === 'live');
   el('edit').hidden = !editable;
+  el('vnc').hidden = !vnc;
   set('updated', v.updated ? new Date(v.updated*1000).toLocaleTimeString() + ' 更新' : '');
   set('state',states[v.state]);
   el('banner').classList.toggle('ok',v.state === 'ready' && !c.error);
@@ -112,6 +114,62 @@ el('editor').onsubmit=async e=>{
     el('editor').close();
     refresh();
   } catch(e){el('editor').querySelector('p').textContent=e.message}
+};
+
+const gateway=el('gateway'), connect=el('connect'), screenArea=el('screen');
+const submit=connect.querySelector('button');
+let RFB, desktop;
+function resetGateway(message) {
+  desktop=null;
+  connect.reset();
+  connect.hidden=false;
+  screenArea.hidden=true;
+  submit.disabled=!RFB;
+  set('vncStatus',message);
+}
+el('vnc').onclick=async()=>{
+  gateway.showModal();
+  try {
+    RFB=(await import('/novnc/core/rfb.js')).default;
+    submit.disabled=false;
+  } catch {
+    set('vncStatus','无法加载 noVNC，请检查容器镜像和网络连接。');
+  }
+};
+el('disconnect').onclick=()=>gateway.close();
+gateway.onclose=()=>{
+  desktop?.disconnect();
+  resetGateway('');
+};
+connect.onsubmit=e=>{
+  e.preventDefault();
+  if (submit.disabled) return;
+  submit.disabled=true;
+  set('vncStatus','正在连接…');
+  const socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/api/vnc');
+  if (token) socket.addEventListener('open',()=>socket.send(token),{once:true});
+  try {
+    desktop=new RFB(screenArea,socket,{credentials:{password:el('password').value}});
+  } catch {
+    socket.close();
+    resetGateway('无法启动 noVNC，请使用 HTTPS 或本机地址访问。');
+    return;
+  }
+  connect.reset();
+  const client=desktop;
+  let message='连接已断开，请重新连接。';
+  client.scaleViewport=true;
+  client.addEventListener('connect',()=>{
+    connect.hidden=true;
+    screenArea.hidden=false;
+    client.focus();
+  });
+  client.addEventListener('securityfailure',()=>{ message='VNC 验证失败，请检查密码。' });
+  client.addEventListener('disconnect',()=>{
+    if (desktop!==client) return;
+    resetGateway(message);
+    el('password').focus();
+  });
 };
 refresh();
 setInterval(refresh,3000);

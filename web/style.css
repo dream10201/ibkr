@@ -15,7 +15,7 @@ button:hover{background:#eff5f3}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #68bba9}
 .primary{background:var(--green);color:white}
 .primary:hover{background:#124d44}
-#edit,#updated{margin-left:auto}
+#vnc,#vnc[hidden]+#edit,#updated,#disconnect{margin-left:auto}
 .heading{margin:28px 0 18px}
 h1{font-size:25px}
 #updated,small{font-size:13px;color:var(--muted)}
@@ -45,8 +45,15 @@ dialog{border:none;padding:24px;border-radius:14px;color:inherit;width:min(94%,3
 #editor{width:min(94%,680px)}
 dialog::backdrop{background:#132b3970}
 dialog h2{padding:0 0 15px}
+#gateway .heading{margin:0 0 14px}
+#gateway h2{padding:0}
+#connect button{width:100%}
+#connect button:disabled{opacity:.6;cursor:wait}
+#gateway:has(#screen:not([hidden])){width:min(96vw,1308px,calc(112.5dvh - 72px));padding:14px}
+#screen{aspect-ratio:5/4}
 dialog p{white-space:pre-wrap;color:#a32b20;overflow-wrap:anywhere}
 input,textarea{width:100%;margin:8px 0}
 textarea{font:14px/1.55 monospace;height:54vh;resize:vertical}
 footer{justify-content:flex-end}
 @media(max-width:760px){#metrics{grid-template-columns:repeat(2,1fr);gap:8px}article{padding:13px}.heading,nav{gap:7px}.divider{display:none}h1{font-size:21px}button{padding:6px 10px}#updated{font-size:12px}}
+@media(max-width:440px){nav{flex-wrap:wrap;height:auto;padding-block:12px}nav:has(#vnc:not([hidden])) strong{display:none}}

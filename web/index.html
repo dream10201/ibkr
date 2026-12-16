@@ -11,7 +11,7 @@
 <header><nav>
 <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#124d44"/><path d="M6 22L13 13L18 18L26 8M19 8H26V15" stroke="#ccf49d" stroke-width="2.5" fill="none"/></svg>
 <strong>IBKR</strong><span class="divider">策略交易</span><span id="mode" class="pill">连接中</span>
-<button id="edit" hidden>编辑配置</button>
+<button id="vnc" hidden>网关窗口</button><button id="edit" hidden>编辑配置</button>
 </nav></header>
 <main>
 <section class="heading"><h1>交易概览</h1><span id="updated"></span><button id="refresh" aria-label="刷新状态">↻ 刷新</button></section>
@@ -30,6 +30,12 @@
 </section>
 </main>
 <dialog id="login"><form><h2>管理面板</h2><label>管理密钥<input id="secret" type="password" autocomplete="current-password" required></label><p role="alert"></p><button class="primary">登录</button></form></dialog>
+<dialog id="gateway" aria-labelledby="gatewayTitle">
+<div class="heading"><h2 id="gatewayTitle">IB Gateway</h2><button id="disconnect">关闭</button></div>
+<form id="connect"><label>VNC 密码<input id="password" type="password" autocomplete="off" pattern="[A-Za-z0-9]{8}" maxlength="8" title="8 位英文字母或数字" required autofocus></label>
+<p id="vncStatus" role="status"></p><button class="primary" disabled>连接</button></form>
+<div id="screen" hidden></div>
+</dialog>
 <dialog id="editor"><form><h2>策略配置</h2><label>config.toml<textarea spellcheck="false" id="raw" required></textarea></label><small>保存后将重新连接并核对订单。更改策略参数会撤销对应的旧挂单。</small><p role="alert"></p><footer><button id="close" type="button">取消</button><button class="primary">保存并应用</button></footer></form></dialog>
 </body>
 </html>
