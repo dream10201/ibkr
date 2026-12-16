@@ -6,10 +6,13 @@ COPY src/ src/
 COPY web/ web/
 RUN cargo build --release --locked
 
+FROM scratch AS ibc-release
+ADD https://api.github.com/repos/IbcAlpha/IBC/releases/latest /ibc.json
+
 FROM docker.io/library/debian:trixie-slim AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl jq unzip
 WORKDIR /tmp
-ADD https://api.github.com/repos/IbcAlpha/IBC/releases/latest ibc.json
+COPY --from=ibc-release /ibc.json ibc.json
 RUN set -eu; \
     jq -e '.assets[] | select(.name | test("^IBCLinux-.+[.]zip$"))' ibc.json > asset.json; \
     url=$(jq -er '.browser_download_url | select(startswith("https://github.com/IbcAlpha/IBC/releases/download/"))' asset.json); \
