@@ -6,20 +6,29 @@ COPY src/ src/
 COPY web/ web/
 RUN cargo build --release --locked
 
-FROM docker.io/library/debian:trixie-slim AS gateway
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip
+FROM docker.io/library/debian:trixie-slim AS tools
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl jq unzip
 WORKDIR /tmp
-RUN curl --proto '=https' -fsSL --retry 3 -o ibc.zip https://github.com/IbcAlpha/IBC/releases/download/3.24.2/IBCLinux-3.24.2.zip \
-    && echo 'cc097ca1dfa75413a5fbe02e4743050af15f3308eb6a97c769b3cff9850c80c5  ibc.zip' | sha256sum -c - \
-    && unzip -q ibc.zip IBC.jar LICENSE.txt version scripts/ibcstart.sh -d /opt/ibc
-ARG TARGETARCH
-RUN set -eu; case "$TARGETARCH" in \
-      amd64) arch=x64; sha=b7f31284128e67fdd2a1b7e70a495e9dc7e3b7a842ea9b6ee9c94b6bf9ba3aec ;; \
-      arm64) arch=arm; sha=83a579dc51ee74a142a781576c443ae338870b291e0847122b99f35847c310e9 ;; \
-      *) exit 1 ;; \
-    esac; \
-    curl --proto '=https' -fsSL --retry 3 -o gateway.sh "https://download2.interactivebrokers.com/installers/ibgateway/latest-standalone/ibgateway-latest-standalone-linux-$arch.sh"; \
-    echo "$sha  gateway.sh" | sha256sum -c -; \
+ADD https://api.github.com/repos/IbcAlpha/IBC/releases/latest ibc.json
+RUN set -eu; \
+    jq -e '.assets[] | select(.name | test("^IBCLinux-.+[.]zip$"))' ibc.json > asset.json; \
+    url=$(jq -er '.browser_download_url | select(startswith("https://github.com/IbcAlpha/IBC/releases/download/"))' asset.json); \
+    digest=$(jq -er '.digest | select(test("^sha256:[a-f0-9]{64}$"))' asset.json); \
+    curl --proto '=https' -fsSL --retry 3 -o ibc.zip "$url"; \
+    echo "${digest#sha256:}  ibc.zip" | sha256sum -c -; \
+    unzip -q ibc.zip IBC.jar LICENSE.txt version scripts/ibcstart.sh -d /opt/ibc; \
+    echo "IBC $(cat /opt/ibc/version)"
+
+FROM tools AS gateway-amd64
+ADD https://download2.interactivebrokers.com/installers/ibgateway/latest-standalone/ibgateway-latest-standalone-linux-x64.sh gateway.sh
+
+FROM tools AS gateway-arm64
+ADD https://download2.interactivebrokers.com/installers/ibgateway/latest-standalone/ibgateway-latest-standalone-linux-arm.sh gateway.sh
+
+FROM gateway-${TARGETARCH} AS gateway
+ARG GATEWAY_SHA256
+RUN set -eu; \
+    if [ -n "$GATEWAY_SHA256" ]; then echo "$GATEWAY_SHA256  gateway.sh" | sha256sum -c -; fi; \
     dest=/opt/Jts/ibgateway/standalone; \
     sh gateway.sh -q -dir "$dest"; \
     test -x "$dest/jre/bin/java"; \

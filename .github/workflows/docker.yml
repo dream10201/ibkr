@@ -33,8 +33,10 @@ jobs:
       matrix:
         include:
           - arch: amd64
+            installer: x64
             runner: ubuntu-latest
           - arch: arm64
+            installer: arm
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -45,9 +47,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
+      - name: Resolve current IB Gateway checksum
+        id: gateway
+        shell: bash
+        run: |
+          url="https://download2.interactivebrokers.com/installers/ibgateway/latest-standalone/ibgateway-latest-standalone-linux-${{ matrix.installer }}.sh"
+          curl --proto '=https' -fsSL --retry 3 -o "$RUNNER_TEMP/gateway.sh" "$url"
+          sum=$(sha256sum "$RUNNER_TEMP/gateway.sh")
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v7
         with:
           context: .
+          pull: true
+          build-args: GATEWAY_SHA256=${{ steps.gateway.outputs.sha256 }}
           load: true
           tags: ${{ env.IMAGE }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
