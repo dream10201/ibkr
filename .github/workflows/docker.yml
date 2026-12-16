@@ -43,7 +43,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/${{ github.repository }}-grid:${{ github.sha }}-${{ matrix.arch }}
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -118,7 +118,7 @@ jobs:
       - uses: docker/metadata-action@v6
         id: meta
         with:
-          images: ghcr.io/${{ github.repository }}-grid
+          images: ghcr.io/${{ github.repository }}
           tags: |
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
@@ -126,7 +126,7 @@ jobs:
           flavor: latest=false
       - env:
           TAGS: ${{ steps.meta.outputs.tags }}
-          IMAGE: ghcr.io/${{ github.repository }}-grid:${{ github.sha }}
+          IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
         run: |
           args=()
           while read -r tag; do args+=(-t "$tag"); done <<< "$TAGS"

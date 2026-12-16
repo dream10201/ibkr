@@ -1,0 +1,128 @@
+# IBKR
+
+用 Rust 编写的美股网格交易程序。通过 IB Gateway 订阅行情、持仓和成交，按标的追踪买卖价格，用 SQLite 保存持仓阶梯、订单和成交记录。
+
+[容器镜像](https://github.com/dream10201/ibkr/pkgs/container/ibkr) · [构建状态](https://github.com/dream10201/ibkr/actions/workflows/docker.yml) · [配置示例](config.toml)
+
+> 默认使用 `dry_run`，只显示交易信号。策略没有止损，持续下跌时可能补仓至上限。请先在模拟账户验证策略、费用和断线恢复。
+
+## 快速启动
+
+镜像 `ghcr.io/dream10201/ibkr:latest` 支持 Linux AMD64 和 ARM64。下列命令使用宿主机网络。首次部署时准备配置和凭据目录。
+
+```bash
+git clone https://github.com/dream10201/ibkr.git
+cd ibkr
+umask 077
+mkdir -p data secrets
+test -e data/config.toml || cp config.toml data/config.toml
+```
+
+### 选择网关
+
+**内置网关**包含官方 IB Gateway、[IBC](https://github.com/IbcAlpha/IBC) 和虚拟显示器。编辑 `data/config.toml` 的 `[broker]` 段，将示例账户替换为自己的模拟账户编号。保留其余配置段。
+
+```toml
+[broker]
+embedded = true
+address = "127.0.0.1:4002"
+client_id = 17
+account = "DU0000000"
+mode = "dry_run"
+```
+
+在 `secrets/` 下创建所需文件，每个文件只写一行，用户名和密码不能含空白字符。仅允许运行容器的用户读取这些文件。
+
+| 文件 | 用途 |
+| --- | --- |
+| `ibkr_username` | IBKR 登录用户名，与账户编号分开填写 |
+| `ibkr_password` | 登录密码，与用户名同时提供时自动提交登录 |
+| `ibkr_vnc` | 8 位英文字母或数字，提供后开启本机 VNC 登录窗口 |
+
+首次使用建议设置 VNC 密码。仅提供 `ibkr_vnc` 时，可在 VNC 窗口手动登录。多种二次验证方式并存时，可以用环境变量 `IBKR_2FA_DEVICE` 指定登录窗口中显示的完整选项名称。按提示在手机上确认 IB Key，或在 Gateway 窗口输入当次验证码。
+
+内置网关按纽约时间每天 23:45 自动重启，周日 11:00 重新发起登录。IBKR 可能要求本人重新认证，参见[网关认证说明](https://www.interactivebrokers.com/docs/third-party-integrations/tws-settings/daily-weekly-reauthentication)。
+
+**外部网关**是配置文件的默认选项。保持 `embedded = false`，填入已登录的 IB Gateway 或 TWS 的 API 地址和账户编号，并启用 API 连接。无需向容器提供登录凭据。
+
+### 启动容器
+
+使用 [Docker Compose](compose.yml) 时，可通过 `IBKR_IMAGE` 覆盖默认镜像。容器用户需要对 `data/` 有读写权限，对 `secrets/` 有读取权限。
+
+```bash
+export IBKR_UID="$(id -u)" IBKR_GID="$(id -g)"
+docker compose pull
+docker compose up -d --no-build
+docker compose logs -f ibkr
+```
+
+使用无根 Podman 时可直接运行镜像。
+
+```bash
+podman run -d --name ibkr --restart unless-stopped \
+  --userns=keep-id --network host --cap-drop=all \
+  -v "$PWD/data:/data" -v "$PWD/secrets:/run/secrets:ro" \
+  ghcr.io/dream10201/ibkr:latest
+```
+
+打开 [交易面板](http://127.0.0.1:20017)，确认连接状态、持仓、报价时间和当前决策。内置网关的 VNC 地址为 `127.0.0.1:5900`。在 NAS 上运行时，可从本地电脑通过 SSH 访问这两个端口。
+
+```bash
+ssh -N -L 20017:127.0.0.1:20017 -L 5900:127.0.0.1:5900 user@nas
+```
+
+## 交易模式
+
+| `broker.mode` | 行为 | 限制 |
+| --- | --- | --- |
+| `dry_run` | 计算信号，不提交或撤销订单 | 内置网关的 API 设为只读 |
+| `paper` | 向模拟账户下单 | 账户编号须以 `DU` 开头 |
+| `live` | 向实盘账户下单 | 账户编号不能以 `DU` 开头，且必须与环境变量 `IBKR_LIVE_ACCOUNT` 完全一致 |
+
+内置网关按账户编号选择登录环境，`DU` 账户使用 `127.0.0.1:4002`，其他账户使用 `127.0.0.1:4001`。同一网关的各个 API 客户端应使用不同的 `client_id`。
+
+修改 `[broker]` 后需要重启程序。更改容器环境变量后需要重新创建容器。每个账户和交易客户端使用独立的 `data/` 目录，升级时保留整个目录。首次记录订单后，数据库将绑定账户和 `client_id`。
+
+## 策略与风控
+
+每只股票对应一个 `[[stocks]]` 配置段。`symbol` 为美股代码，`con_id` 为对应的 IBKR 合约编号。价格和金额使用美元，百分数字段中的 `"2"` 表示 2%。
+
+- **买入**　首次跌至 `initial_price` 后追踪最低价，反弹达到 `trail_percent` 时触发。持仓时参考最近一笔买入价，清仓后参考最近卖出价。
+- **补仓**　持有 1、2、3、4 笔时，下一档跌幅分别为 `buy_percent` 的 1、1.5、2.5、4 倍。每次买入 `order_quantity` 股，最多持有 `max_lots` 笔。
+- **卖出**　达到 `sell_percent` 且预估净利满足 `min_profit` 后追踪最高价，回撤时按最近一笔的实际股数卖出。净利门槛按股数折算。跳空越过保护范围时放弃本次追踪。
+- **资金**　`max_exposure` 限制策略持仓成本与买单预留金额之和。`use_margin = false` 时同时检查美元现金和可用资金。`[fees]` 用于估算费用，实际成交费用取自券商回报。
+
+| `[engine]` 参数 | 默认值 | 作用 |
+| --- | --- | --- |
+| `evaluation_secs` | 5 | 按最新实时行情计算策略的间隔 |
+| `max_quote_age_secs` | 15 | 超过此秒数的报价不触发交易 |
+| `order_timeout_secs` | 90 | 对已确认的超时挂单发起撤单 |
+| `reconcile_secs` | 60 | 定期核对订单和成交的间隔 |
+| `max_exposure` | 5000 | 全部标的共用的投入上限 |
+| `outside_rth` | false | 允许在合约的扩展交易时段交易 |
+| `include_early` | false | 允许 EARLY 路由，依赖 `outside_rth` 和网关协议支持 |
+
+交易需要实时行情权限。连接恢复后程序会重新核对账户、持仓和订单。遇到持仓差异、未接管的挂单或下单结果未知时，相关标的暂停下单。已有持仓不会自动转换为本地阶梯。
+
+## 面板与配置
+
+面板默认只读，监听地址由 `IBKR_LISTEN` 指定。设置至少 16 个可见 ASCII 字符的 `IBKR_ADMIN_SECRET` 后，面板要求登录，API 使用 `X-Admin-Secret` 请求头。不要将面板或 VNC 直接暴露到公网。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /healthz` | 检查 HTTP 服务 |
+| `GET /readyz` | 引擎同步完成后返回 200，尚未就绪时返回 503 |
+| `GET /api/status` | 查看行情、策略、资金、挂单和最近成交 |
+| `GET /api/config` | 读取当前生效的 TOML 配置，需要管理密钥 |
+| `PUT /api/config` | 提交包含原配置 `previous` 和新配置 `raw` 的 JSON 对象，需要管理密钥 |
+
+策略、费用和引擎参数支持热加载。配置校验失败时继续使用上一份有效配置。修改策略参数会重置相应追踪状态，并在交易模式下请求撤销相关旧挂单。有持仓或待确认订单的标的不能停用或移除。
+
+## 构建与更新
+
+[GitHub Actions](.github/workflows/docker.yml) 在构建时获取 [IB Gateway Latest](https://www.interactivebrokers.com/en/trading/ibgateway-latest.php) 和 IBC 最新正式版。两个架构通过容器启动和离线登录窗口检查后发布多架构镜像。可在 Actions 中手动触发构建。运行中的容器不会自行更新。使用 Compose 更新时，保留 `data/` 和 `secrets/`，重新执行 `docker compose pull` 和 `docker compose up -d --no-build`。
+
+```bash
+cargo test --locked
+docker build --pull -t ibkr:local .
+```

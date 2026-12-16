@@ -1,7 +1,8 @@
 services:
   ibkr:
     build: .
-    image: ${IBKR_IMAGE:-ibkr:local}
+    container_name: ibkr
+    image: ${IBKR_IMAGE:-ghcr.io/dream10201/ibkr:latest}
     restart: unless-stopped
     network_mode: host
     user: "${IBKR_UID:-1000}:${IBKR_GID:-1000}"
