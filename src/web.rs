@@ -1,4 +1,4 @@
-use crate::config::{Config, Mode};
+use crate::config::{Config, Mode, QuoteSource};
 use anyhow::{Result, ensure};
 use axum::{
     Json, Router,
@@ -23,10 +23,18 @@ use tokio::{
 #[derive(Clone)]
 pub struct Panel {
     pub status: watch::Sender<Value>,
+    pub longbridge: watch::Sender<LongbridgeStatus>,
     pub settings: watch::Sender<Settings>,
     token: Option<String>,
     vnc: bool,
     channel: mpsc::Sender<Edit>,
+}
+
+#[derive(Default, Serialize)]
+pub struct LongbridgeStatus {
+    pub expires_at: Option<i64>,
+    pub token_error: Option<String>,
+    pub quote_error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -34,6 +42,7 @@ pub struct Settings {
     #[serde(skip)]
     raw: String,
     mode: Mode,
+    quote_source: QuoteSource,
     embedded: bool,
     stocks: Vec<Value>,
     pub error: Option<String>,
@@ -50,6 +59,7 @@ impl Settings {
         Self {
             raw: raw.to_owned(),
             mode: cfg.broker.mode,
+            quote_source: cfg.broker.quote_source,
             embedded: cfg.broker.embedded,
             stocks,
             error: None,
@@ -82,6 +92,7 @@ impl Panel {
         Ok((
             Self {
                 status: watch::channel(json!({"state":"connecting"})).0,
+                longbridge: watch::channel(LongbridgeStatus::default()).0,
                 settings: watch::channel(Settings::new(cfg, raw)).0,
                 token,
                 vnc: cfg!(unix) && cfg.broker.embedded,
@@ -122,7 +133,8 @@ async fn status(State(p): State<Panel>, h: HeaderMap) -> Result<Json<Value>, Sta
     p.auth(&h, false)?;
     let view = p.status.borrow();
     Ok(Json(
-        json!({"view":*view,"config":*p.settings.borrow(),"editable":p.token.is_some(),"vnc":p.vnc}),
+        json!({"view":*view,"config":*p.settings.borrow(),"editable":p.token.is_some(),"vnc":p.vnc,
+            "longbridge":*p.longbridge.borrow()}),
     ))
 }
 

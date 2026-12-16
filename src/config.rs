@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rust_decimal::Decimal as D;
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,132 @@ pub struct Broker {
     pub client_id: i32,
     pub account: String,
     pub mode: Mode,
+    #[serde(default)]
+    pub quote_source: QuoteSource,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QuoteSource {
+    #[default]
+    Ibkr,
+    Longbridge,
+}
+
+pub struct Longbridge {
+    key: String,
+    secret: String,
+    pub token: String,
+}
+
+fn assignment(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim();
+    let (name, value) = line
+        .strip_prefix("export ")
+        .unwrap_or(line)
+        .split_once('=')?;
+    let value = value.split_whitespace().next()?;
+    Some((name.trim(), value.trim_matches(['"', '\''])))
+}
+
+impl Longbridge {
+    pub fn load(raw: &str) -> Result<Self> {
+        let read = |name| {
+            let keys = [format!("LONGBRIDGE_{name}"), format!("LONGPORT_{name}")];
+            keys.iter()
+                .find_map(|key| {
+                    raw.lines()
+                        .filter_map(assignment)
+                        .find(|(k, v)| k == key && !v.is_empty())
+                        .map(|(_, v)| v.to_owned())
+                })
+                .or_else(|| keys.iter().find_map(|key| std::env::var(key).ok()))
+                .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_graphic()))
+                .with_context(|| format!("缺少有效的 LONGBRIDGE_{name}"))
+        };
+        Ok(Self {
+            key: read("APP_KEY")?,
+            secret: read("APP_SECRET")?,
+            token: read("ACCESS_TOKEN")?,
+        })
+    }
+
+    pub fn updated_env(&self, raw: &str, previous: &str) -> Result<String> {
+        let saved = Self::load(raw)?;
+        ensure!(
+            saved.key == self.key
+                && saved.secret == self.secret
+                && (saved.token == previous || saved.token == self.token),
+            "长桥凭据已变更，未覆盖 .env"
+        );
+        Ok(update_token(raw, &self.token))
+    }
+
+    pub fn sdk(&self) -> longbridge::Config {
+        longbridge::Config::from_apikey(&self.key, &self.secret, &self.token)
+            .dont_print_quote_packages()
+    }
+}
+
+pub fn sdk_error(action: &str, error: longbridge::Error) -> anyhow::Error {
+    match error.openapi_error_code() {
+        Some(code) => anyhow::anyhow!("{action}失败，错误码 {code}"),
+        None => anyhow::anyhow!("{action}失败，请检查网络和凭据"),
+    }
+}
+
+pub fn token_expiry(token: &str) -> Result<i64> {
+    #[derive(Deserialize)]
+    struct Claims {
+        exp: i64,
+    }
+
+    let mut parts = token.split('.');
+    let (Some(header), Some(payload), Some(signature), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        anyhow::bail!("长桥 Token 格式无效")
+    };
+    ensure!(
+        !header.is_empty()
+            && !signature.is_empty()
+            && token
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)),
+        "长桥 Token 格式无效"
+    );
+    URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Claims>(&bytes).ok())
+        .map(|claims| claims.exp)
+        .filter(|&exp| exp > 0 && time::OffsetDateTime::from_unix_timestamp(exp).is_ok())
+        .context("长桥 Token 到期时间无效")
+}
+
+fn update_token(raw: &str, token: &str) -> String {
+    let mut updated = String::new();
+    let mut found = false;
+    for line in raw.split_inclusive('\n') {
+        if let Some(("LONGBRIDGE_ACCESS_TOKEN" | "LONGPORT_ACCESS_TOKEN", old)) = assignment(line)
+            && !old.is_empty()
+        {
+            let (prefix, rest) = line.split_once('=').unwrap();
+            updated.push_str(prefix);
+            updated.push('=');
+            updated.push_str(&rest.replacen(old, token, 1));
+            found = true;
+        } else {
+            updated.push_str(line);
+        }
+    }
+    if !found {
+        if !updated.is_empty() && !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        updated.push_str(&format!("LONGBRIDGE_ACCESS_TOKEN={token}\n"));
+    }
+    updated
 }
 
 impl Broker {
@@ -170,6 +297,37 @@ impl Config {
 #[cfg(test)]
 pub fn sample() -> Config {
     Config::parse(include_str!("../config.toml")).unwrap()
+}
+
+#[test]
+fn token_rotation_preserves_other_settings() {
+    let raw = "# LONGBRIDGE_ACCESS_TOKEN=ignored\r\nLONGBRIDGE_APP_KEY=key\r\nLONGBRIDGE_APP_SECRET=secret\r\nexport LONGBRIDGE_ACCESS_TOKEN=\"old\" # test\r\nLONGPORT_ACCESS_TOKEN=old";
+    let mut auth = Longbridge::load(raw).unwrap();
+    auth.token = "new".into();
+    assert!(
+        auth.updated_env(&raw.replace("old", "manual"), "old")
+            .is_err()
+    );
+    assert!(
+        auth.updated_env(&raw.replace("secret", "changed"), "old")
+            .is_err()
+    );
+    let updated = auth.updated_env(raw, "old").unwrap();
+    assert_eq!(updated, raw.replace("old", "new"));
+    assert_eq!(Longbridge::load(&updated).unwrap().token, "new");
+    assert_eq!(
+        update_token("A=1", "new"),
+        "A=1\nLONGBRIDGE_ACCESS_TOKEN=new\n"
+    );
+    for value in [
+        "",
+        "a.b.c",
+        "a.e30.b",
+        "a.eyJleHAiOjB9.b",
+        "a.eyJleHAiOjF9.b\nX",
+    ] {
+        assert!(token_expiry(value).is_err());
+    }
 }
 
 #[test]

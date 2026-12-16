@@ -1,6 +1,6 @@
 # IBKR
 
-用 Rust 编写的美股网格交易程序。通过 IB Gateway 订阅行情、持仓和成交，按标的追踪买卖价格，用 SQLite 保存持仓阶梯、订单和成交记录。
+用 Rust 编写的美股网格交易程序。行情可选长桥或 IBKR，合约、交易时段、账户、下单和成交由 IB Gateway 提供。用 SQLite 保存持仓阶梯、订单和成交记录。
 
 [容器镜像](https://github.com/dream10201/ibkr/pkgs/container/ibkr) · [构建状态](https://github.com/dream10201/ibkr/actions/workflows/docker.yml) · [配置示例](config.toml)
 
@@ -29,6 +29,7 @@ address = "127.0.0.1:4002"
 client_id = 17
 account = "DU0000000"
 mode = "dry_run"
+quote_source = "longbridge"
 ```
 
 手动登录时可留空 `secrets/` 目录。自动登录时在目录下同时创建以下两个文件，每个文件只写一行，用户名和密码不能含空白字符。仅允许运行容器的用户读取这些文件。
@@ -43,6 +44,20 @@ mode = "dry_run"
 内置网关按纽约时间每天 23:45 自动重启，周日 11:00 重新发起登录。IBKR 可能要求本人重新认证，参见[网关认证说明](https://www.interactivebrokers.com/docs/third-party-integrations/tws-settings/daily-weekly-reauthentication)。
 
 **外部网关**是配置文件的默认选项。保持 `embedded = false`，填入已登录的 IB Gateway 或 TWS 的 API 地址和账户编号，并启用 API 连接。无需向容器提供登录凭据。
+
+### 选择行情源
+
+示例配置使用长桥。升级旧配置时，在 `[broker]` 下添加 `quote_source = "longbridge"` 并重启。省略此项或设为 `"ibkr"` 时使用 IBKR 的 API 实时行情权限。
+
+使用长桥时，在 `data/.env` 中填写[长桥 OpenAPI 的 API Key 凭据](https://open.longbridge.com/zh-CN/docs/getting-started)，文件权限设为 `0600`。标的仍填 IBKR 美股代码和合约编号，程序会将 `AAPL` 映射为 `AAPL.US`。
+
+```dotenv
+LONGBRIDGE_APP_KEY=your_app_key
+LONGBRIDGE_APP_SECRET=your_app_secret
+LONGBRIDGE_ACCESS_TOKEN=your_access_token
+```
+
+程序在 Token 到期前 48 小时自动续期，用新 Token 重新订阅行情并原子写回 `data/.env`。续期不依赖 IB Gateway 在线。请保留目录写权限，避免多个程序同时刷新同一 Token。面板显示到期时间和错误。已过期的 Token 需重新获取。
 
 ### 启动容器
 
@@ -103,7 +118,7 @@ ssh -N -L 20017:127.0.0.1:20017 user@nas
 | `outside_rth` | false | 允许在合约的扩展交易时段交易 |
 | `include_early` | false | 允许 EARLY 路由，依赖 `outside_rth` 和网关协议支持 |
 
-交易需要实时行情权限。连接恢复后程序会重新核对账户、持仓和订单。遇到持仓差异、未接管的挂单或下单结果未知时，相关标的暂停下单。已有持仓不会自动转换为本地阶梯。
+交易需要所选行情源提供有效的实时报价。行情中断时不切换来源。连接恢复后程序会重新核对账户、持仓和订单。遇到持仓差异、未接管的挂单或下单结果未知时，相关标的暂停下单。已有持仓不会自动转换为本地阶梯。
 
 ## 面板与配置
 

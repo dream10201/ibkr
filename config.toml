@@ -4,6 +4,7 @@ address = "127.0.0.1:4002"
 client_id = 17
 account = "DU0000000"
 mode = "dry_run"
+quote_source = "longbridge"
 
 [engine]
 evaluation_secs = 5

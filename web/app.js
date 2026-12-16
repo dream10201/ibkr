@@ -33,7 +33,7 @@ function empty(table, n, text) {
   td.textContent = text;
 }
 
-function render({view:v,config:c,editable,vnc}) {
+function render({view:v,config:c,editable,vnc,longbridge}) {
   const rows = v.stocks ?? c.stocks;
   const account = v.account ?? {};
   set('mode',modes[c.mode] + (c.embedded ? ' · 内置网关' : ''));
@@ -41,10 +41,15 @@ function render({view:v,config:c,editable,vnc}) {
   el('edit').hidden = !editable;
   el('vnc').hidden = !vnc;
   set('updated', v.updated ? new Date(v.updated*1000).toLocaleTimeString() + ' 更新' : '');
-  set('state',states[v.state]);
+  const lb = c.quote_source === 'longbridge' && longbridge;
+  const expiry = lb?.expires_at && 'Token 到期 ' + new Date(lb.expires_at * 1000).toLocaleString();
+  set('state',states[v.state] + (lb ? ' · 长桥行情' : ' · IBKR 行情'));
   const denied = rows.filter(s => s.market_error).length;
-  el('banner').classList.toggle('ok',v.state === 'ready' && !c.error && !denied);
-  set('error',[v.error,v.retry_secs && '自动重连中',denied && denied + ' 个标的缺少 API 实时行情权限，请检查行情订阅和 API 确认书',c.error && '配置未生效 · ' + c.error].filter(Boolean).join(' · '));
+  const errors = [v.error,v.retry_secs && '自动重连中',lb?.token_error,lb?.quote_error,
+    denied && denied + ' 个标的缺少 API 实时行情权限，请检查行情订阅和 API 确认书',
+    c.error && '配置未生效 · ' + c.error].filter(Boolean);
+  el('banner').classList.toggle('ok',v.state === 'ready' && !errors.length);
+  set('error',errors.join(' · ') || expiry || '');
   set('cost',amount(v.cost));
   set('cash',amount(account.cash));
   set('power',amount(account.buying_power));

@@ -1,11 +1,110 @@
-use crate::config::{Engine, Stock};
+use crate::{
+    config::{Config, QuoteSource, Stock},
+    web::LongbridgeStatus,
+};
 use anyhow::{Context, Result, bail, ensure};
 use ibapi::{contracts::tick_types::TickType, prelude::*};
+use longbridge::{
+    QuoteContext,
+    quote::{PushEventDetail, PushQuote, SubFlags, TradeSession, TradeStatus},
+};
 use rust_decimal::Decimal as D;
 use serde::Serialize;
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use time::{OffsetDateTime, PrimitiveDateTime};
 use time_tz::{OffsetDateTimeExt, timezones};
-use tokio::{sync::watch, task::JoinSet};
+use tokio::{
+    sync::watch,
+    task::JoinSet,
+    time::{sleep, timeout},
+};
+
+type QuoteSender = watch::Sender<Result<Option<Quote>, i32>>;
+pub type LongbridgeQuotes = HashMap<String, QuoteSender>;
+pub type Credentials = watch::Receiver<Option<Arc<longbridge::Config>>>;
+
+pub fn channels(cfg: &Config) -> LongbridgeQuotes {
+    cfg.stocks
+        .iter()
+        .filter(|s| s.enabled && cfg.broker.quote_source == QuoteSource::Longbridge)
+        .map(|s| (format!("{}.US", s.symbol), watch::channel(Ok(None)).0))
+        .collect()
+}
+
+pub async fn stream(
+    quotes: &LongbridgeQuotes,
+    mut credentials: Credentials,
+    outside_rth: bool,
+    status: &watch::Sender<LongbridgeStatus>,
+) {
+    status.send_modify(|s| s.quote_error = None);
+    loop {
+        let config = credentials.borrow_and_update().clone();
+        let Some(config) = config else {
+            if credentials.changed().await.is_err() {
+                return;
+            }
+            continue;
+        };
+        let result = tokio::select! {
+            biased;
+            _ = credentials.changed() => None,
+            result = receive(quotes, config, outside_rth, status) => Some(result),
+        };
+        for tx in quotes.values() {
+            let _ = tx.send_replace(Ok(None));
+        }
+        if let Some(Err(error)) = result {
+            tracing::warn!("长桥行情中断，稍后重试：{error}");
+            status.send_modify(|s| s.quote_error = Some(error.to_string()));
+            tokio::select! {
+                _ = credentials.changed() => (),
+                _ = sleep(Duration::from_secs(15)) => (),
+            }
+        }
+    }
+}
+
+async fn receive(
+    quotes: &LongbridgeQuotes,
+    config: Arc<longbridge::Config>,
+    outside_rth: bool,
+    status: &watch::Sender<LongbridgeStatus>,
+) -> Result<()> {
+    let config = if outside_rth {
+        Arc::new((*config).clone().enable_overnight())
+    } else {
+        config
+    };
+    let (ctx, mut events) = QuoteContext::new(config);
+    timeout(
+        Duration::from_secs(20),
+        ctx.subscribe(quotes.keys(), SubFlags::QUOTE),
+    )
+    .await
+    .context("长桥行情订阅超时")?
+    .map_err(|e| crate::config::sdk_error("长桥行情订阅", e))?;
+    status.send_modify(|s| s.quote_error = None);
+    while let Some(event) = events.recv().await {
+        if let PushEventDetail::Quote(q) = event.detail
+            && let Some(tx) = quotes.get(&event.symbol)
+        {
+            update_longbridge(tx, q, outside_rth);
+        }
+    }
+    bail!("长桥行情订阅结束")
+}
+
+fn update_longbridge(tx: &QuoteSender, q: PushQuote, outside_rth: bool) {
+    if q.trade_status != TradeStatus::Normal {
+        let _ = tx.send_replace(Ok(None));
+    } else if (outside_rth || q.trade_session == TradeSession::Intraday)
+        && q.timestamp.unix_timestamp() <= OffsetDateTime::now_utc().unix_timestamp() + 1
+        && let Some(quote) = Quote::new(q.last_done, q.timestamp.unix_timestamp())
+    {
+        quote.publish(tx);
+    }
+}
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Quote {
@@ -18,10 +117,22 @@ impl Quote {
         let mut fields = value.split(';');
         let price: D = fields.next()?.parse().ok()?;
         let millis = fields.nth(1)?.parse::<i64>().ok()?;
-        (price > D::ZERO && price <= D::from(10_000_000) && millis > 0).then_some(Self {
-            price,
-            timestamp: millis / 1000,
-        })
+        Self::new(price, millis / 1000)
+    }
+
+    fn new(price: D, timestamp: i64) -> Option<Self> {
+        (price > D::ZERO && price <= D::from(10_000_000) && timestamp > 0)
+            .then_some(Self { price, timestamp })
+    }
+
+    fn publish(self, tx: &QuoteSender) {
+        tx.send_if_modified(|last| {
+            if matches!(last, Ok(Some(old)) if old.timestamp > self.timestamp) {
+                return false;
+            }
+            *last = Ok(Some(self));
+            true
+        });
     }
 
     pub fn fresh(self, now: i64, max_age: i64) -> bool {
@@ -54,9 +165,11 @@ impl Market {
     pub async fn subscribe(
         client: &Client,
         stock: &Stock,
-        engine: &Engine,
+        cfg: &Config,
+        quotes: &LongbridgeQuotes,
         tasks: &mut JoinSet<Result<()>>,
     ) -> Result<Self> {
+        let engine = &cfg.engine;
         let mut contract = Contract::stock(stock.symbol.as_str()).build();
         contract.contract_id = stock.con_id;
         let mut matches = client.contract_details(&contract).fetch().await?;
@@ -106,8 +219,29 @@ impl Market {
         }
         increments.sort();
         ensure!(!increments.is_empty(), "空报价规则");
+        let quote = match cfg.broker.quote_source {
+            QuoteSource::Longbridge => quotes
+                .get(&format!("{}.US", stock.symbol))
+                .context("长桥行情通道缺失")?
+                .subscribe(),
+            QuoteSource::Ibkr => Self::ibkr_quotes(client, &contract, tasks).await?,
+        };
+        Ok(Self {
+            contract,
+            sessions,
+            zone,
+            increments,
+            quote,
+        })
+    }
+
+    async fn ibkr_quotes(
+        client: &Client,
+        contract: &Contract,
+        tasks: &mut JoinSet<Result<()>>,
+    ) -> Result<watch::Receiver<Result<Option<Quote>, i32>>> {
         let mut ticks = client
-            .market_data(&contract)
+            .market_data(contract)
             .generic_ticks([GenericTick::RT_TRADE_VOLUME])
             .subscribe()
             .await?;
@@ -132,13 +266,7 @@ impl Market {
                         if realtime && t.tick_type == TickType::RtTrdVolume =>
                     {
                         if let Some(q) = Quote::parse(&t.value) {
-                            tx.send_if_modified(|last| {
-                                if matches!(last, Ok(Some(old)) if old.timestamp > q.timestamp) {
-                                    return false;
-                                }
-                                *last = Ok(Some(q));
-                                true
-                            });
+                            q.publish(&tx);
                         }
                     }
                     Ok(SubscriptionItem::Gap(g)) => bail!("行情中断 {g}"),
@@ -148,13 +276,7 @@ impl Market {
             }
             bail!("行情订阅结束")
         });
-        Ok(Self {
-            contract,
-            sessions,
-            zone,
-            increments,
-            quote,
-        })
+        Ok(quote)
     }
 
     pub fn is_open(&self, now: OffsetDateTime) -> bool {
@@ -168,6 +290,47 @@ impl Market {
     pub fn limit(&self, price: D) -> Result<D> {
         ceiling(&self.increments, price)
     }
+}
+
+#[test]
+fn longbridge_subscribes_only_enabled_us_stocks() {
+    let raw = include_str!("../config.toml");
+    let mut cfg = Config::parse(raw).unwrap();
+    let feeds = channels(&cfg);
+    assert_eq!(feeds.len(), 1);
+    assert!(feeds.contains_key("AAPL.US"));
+    cfg.stocks[0].enabled = false;
+    assert!(channels(&cfg).is_empty());
+    let legacy = Config::parse(&raw.replace("quote_source = \"longbridge\"", "")).unwrap();
+    assert_eq!(legacy.broker.quote_source, QuoteSource::Ibkr);
+    assert!(channels(&legacy).is_empty());
+    assert!(Config::parse(&raw.replace("longbridge", "invalid")).is_err());
+}
+
+#[test]
+fn longbridge_checks_session_status_and_trade_time() {
+    let (tx, rx) = watch::channel(Ok(None));
+    let mut q = PushQuote {
+        last_done: D::TEN,
+        timestamp: OffsetDateTime::from_unix_timestamp(1000).unwrap(),
+        trade_session: TradeSession::Pre,
+        ..Default::default()
+    };
+    update_longbridge(&tx, q.clone(), false);
+    assert!(rx.borrow().unwrap().is_none());
+    update_longbridge(&tx, q.clone(), true);
+    assert_eq!(rx.borrow().unwrap().unwrap().timestamp, 1000);
+    q.trade_session = TradeSession::Intraday;
+    q.last_done = D::ONE;
+    q.timestamp = OffsetDateTime::from_unix_timestamp(999).unwrap();
+    update_longbridge(&tx, q.clone(), false);
+    assert_eq!(rx.borrow().unwrap().unwrap().price, D::TEN);
+    q.timestamp = OffsetDateTime::from_unix_timestamp(1001).unwrap();
+    update_longbridge(&tx, q.clone(), false);
+    assert_eq!(rx.borrow().unwrap().unwrap().price, D::ONE);
+    q.trade_status = TradeStatus::Halted;
+    update_longbridge(&tx, q, false);
+    assert!(rx.borrow().unwrap().is_none());
 }
 
 #[test]

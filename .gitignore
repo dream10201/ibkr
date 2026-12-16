@@ -5,3 +5,4 @@
 /.ibkr.lock
 /config.toml.tmp
 /.env
+/.env.tmp

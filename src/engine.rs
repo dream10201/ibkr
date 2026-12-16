@@ -1,7 +1,7 @@
 use crate::{
     broker::{Broker, data},
     config::{Config, Mode, Stock},
-    market::{Market, Quote},
+    market::{LongbridgeQuotes, Market, Quote},
     storage::{Grid, Store},
     strategy::{self, Side, Signal},
 };
@@ -227,7 +227,12 @@ impl Session<'_> {
         Ok(())
     }
 
-    async fn run(&mut self, client: &Client, mut notices: NoticeStream) -> Result<()> {
+    async fn run(
+        &mut self,
+        client: &Client,
+        mut notices: NoticeStream,
+        quotes: &LongbridgeQuotes,
+    ) -> Result<()> {
         let cfg = self.cfg;
         let account = &cfg.broker.account;
         ensure!(
@@ -241,7 +246,7 @@ impl Session<'_> {
         for s in cfg.stocks.iter().filter(|s| s.enabled) {
             let market = timeout(
                 DEADLINE,
-                Market::subscribe(client, s, &cfg.engine, &mut tasks),
+                Market::subscribe(client, s, cfg, quotes, &mut tasks),
             )
             .await??;
             self.markets.insert(s.con_id, market);
@@ -295,7 +300,11 @@ impl Session<'_> {
     }
 }
 
-async fn connect(cfg: &Config, view: &watch::Sender<Value>) -> Result<()> {
+async fn connect(
+    cfg: &Config,
+    view: &watch::Sender<Value>,
+    quotes: &LongbridgeQuotes,
+) -> Result<()> {
     let db = Store::open(Path::new("ibkr.db"), cfg)?;
     let (client, notices) = timeout(
         DEADLINE,
@@ -326,16 +335,16 @@ async fn connect(cfg: &Config, view: &watch::Sender<Value>) -> Result<()> {
         cancelled: HashMap::new(),
         view,
     };
-    let result = session.run(&client, notices).await;
+    let result = session.run(&client, notices, quotes).await;
     let _ = timeout(Duration::from_secs(2), client.disconnect()).await;
     result
 }
 
-pub async fn run(cfg: &Config, view: &watch::Sender<Value>) {
+pub async fn run(cfg: &Config, view: &watch::Sender<Value>, quotes: &LongbridgeQuotes) {
     let mut backoff = 1;
     loop {
         let started = Instant::now();
-        match connect(cfg, view).await {
+        match connect(cfg, view, quotes).await {
             Ok(()) => {
                 view.send_replace(json!({"state":"syncing"}));
                 backoff = 1;

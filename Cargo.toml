@@ -7,7 +7,9 @@ publish = false
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
 ibapi = "6.2"
+longbridge = "5.7"
 rusqlite = { version = "0.43", features = ["bundled"] }
 rust_decimal = "1"
 serde = { version = "1", features = ["derive"] }
