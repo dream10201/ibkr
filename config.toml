@@ -1,0 +1,32 @@
+[broker]
+address = "127.0.0.1:4002"
+client_id = 17
+account = "DU0000000"
+mode = "dry_run"
+
+[engine]
+evaluation_secs = 5
+order_timeout_secs = 90
+reconcile_secs = 60
+max_quote_age_secs = 15
+max_exposure = "5000"
+outside_rth = false
+include_early = false
+
+[fees]
+per_share = "0.005"
+minimum = "1"
+sell_rate = "0"
+
+[[stocks]]
+symbol = "AAPL"
+con_id = 265598
+initial_price = "100"
+buy_percent = "2"
+sell_percent = "4"
+trail_percent = "1"
+min_profit = "5"
+max_lots = 4
+order_quantity = 5
+use_margin = false
+enabled = true

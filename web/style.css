@@ -1,0 +1,52 @@
+:root{font:14px/1.55 system-ui,sans-serif;color:#182c30;background:#f4f6f6;--border:#dee5e5;--muted:#5f7076;--green:#12614e}
+*{box-sizing:border-box}
+body,h1,h2{margin:0}
+header{background:#fff;border-bottom:1px solid var(--border)}
+nav,main{width:min(1240px,94%);margin:auto}
+nav,.heading,footer{display:flex;align-items:center;gap:12px}
+nav{height:68px}
+nav strong{font-size:21px;letter-spacing:-.5px}
+.divider{padding-left:16px;border-left:1px solid var(--border);color:var(--muted)}
+.pill{padding:3px 10px;border-radius:6px;background:#ecf1ff;color:#385393;font-size:12px;font-weight:600}
+.live{color:#a32b20;background:#ffe5df}
+button,input,textarea{font:inherit;border:1px solid #ced8da;color:inherit;background:white;padding:7px 14px;border-radius:7px}
+button{cursor:pointer;font-weight:550}
+button:hover{background:#eff5f3}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #68bba9}
+.primary{background:var(--green);color:white}
+.primary:hover{background:#124d44}
+#edit,#updated{margin-left:auto}
+.heading{margin:28px 0 18px}
+h1{font-size:25px}
+#updated,small{font-size:13px;color:var(--muted)}
+#banner{border:1px solid #f1d9af;background:#fff7e8;color:#865216;border-radius:9px;padding:12px 17px;overflow-wrap:anywhere}
+#banner.ok{background:#e6f5ed;border-color:#c8e8d7;color:var(--green)}
+#state:before{content:'';display:inline-block;width:8px;height:8px;background:currentColor;margin-right:10px;border-radius:50%}
+#error{margin-left:12px;white-space:pre-wrap}
+#metrics{display:grid;gap:14px;grid-template-columns:repeat(4,1fr);margin:18px 0}
+article,.card{background:white;border-radius:12px;border:1px solid var(--border);font-variant-numeric:tabular-nums;overflow:hidden}
+article{display:flex;flex-direction:column;gap:6px;padding:18px 20px;color:var(--muted)}
+article strong{font-size:clamp(19px,2vw,26px);color:#142f32;overflow-wrap:anywhere}
+article small{margin-top:auto}
+progress{width:100%;accent-color:var(--green);height:6px}
+.card{margin-bottom:20px}
+h2{font-size:17px;padding:18px 21px}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{border-top:1px solid #edf0f0;padding:15px 19px;text-align:right}
+th{font-weight:500;color:var(--muted);font-size:13px;background:#f9fbfb;padding-block:10px}
+td:first-child,th:first-child{text-align:left}
+#stocks td:first-child{font-weight:650}
+td small{display:block;font-weight:400}
+td.empty{text-align:center;color:var(--muted);padding:34px}
+.buy{color:var(--green)}
+.sell{color:#b0472d}
+dialog{border:none;padding:24px;border-radius:14px;color:inherit;width:min(94%,360px)}
+#editor{width:min(94%,680px)}
+dialog::backdrop{background:#132b3970}
+dialog h2{padding:0 0 15px}
+dialog p{white-space:pre-wrap;color:#a32b20;overflow-wrap:anywhere}
+input,textarea{width:100%;margin:8px 0}
+textarea{font:14px/1.55 monospace;height:54vh;resize:vertical}
+footer{justify-content:flex-end}
+@media(max-width:760px){#metrics{grid-template-columns:repeat(2,1fr);gap:8px}article{padding:13px}.heading,nav{gap:7px}.divider{display:none}h1{font-size:21px}button{padding:6px 10px}#updated{font-size:12px}}

@@ -1,0 +1,6 @@
+/target
+/data
+/*.db*
+/.ibkr.lock
+/config.toml.tmp
+/.env

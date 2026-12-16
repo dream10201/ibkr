@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>交易概览 · IBKR</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><nav>
+<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#124d44"/><path d="M6 22L13 13L18 18L26 8M19 8H26V15" stroke="#ccf49d" stroke-width="2.5" fill="none"/></svg>
+<strong>IBKR</strong><span class="divider">策略交易</span><span id="mode" class="pill">连接中</span>
+<button id="edit" hidden>编辑配置</button>
+</nav></header>
+<main>
+<section class="heading"><h1>交易概览</h1><span id="updated"></span><button id="refresh" aria-label="刷新状态">↻ 刷新</button></section>
+<section id="banner" role="status"><b id="state">正在读取状态</b><span id="error"></span></section>
+<section id="metrics">
+<article><span>已投入 · USD</span><strong id="cost">—</strong><progress id="bar" max="100" value="0" aria-label="投入比例"></progress><small id="limit"></small></article>
+<article><span>可用现金 · USD</span><strong id="cash">—</strong><small id="reserved"></small></article>
+<article><span>购买力 · USD</span><strong id="power">—</strong><small id="funds"></small></article>
+<article><span>活动订单</span><strong id="pending">—</strong><small id="count"></small></article>
+</section>
+<section class="card"><h2>策略监控</h2>
+<div class="scroll"><table aria-label="标的"><thead><tr><th>标的</th><th>最新价</th><th>持仓 / 股</th><th>持仓笔数</th><th>下次买入</th><th>下次卖出</th><th>预估净利</th><th>当前决策</th></tr></thead><tbody id="stocks"></tbody></table></div>
+</section>
+<section class="card"><h2>最近成交</h2>
+<div class="scroll"><table aria-label="成交记录"><thead><tr><th>成交时间</th><th>标的</th><th>方向</th><th>股数</th><th>成交价</th><th>实际费用</th></tr></thead><tbody id="trades"></tbody></table></div>
+</section>
+</main>
+<dialog id="login"><form><h2>管理面板</h2><label>管理密钥<input id="secret" type="password" autocomplete="current-password" required></label><p role="alert"></p><button class="primary">登录</button></form></dialog>
+<dialog id="editor"><form><h2>策略配置</h2><label>config.toml<textarea spellcheck="false" id="raw" required></textarea></label><small>保存后将重新连接并核对订单。更改策略参数会撤销对应的旧挂单。</small><p role="alert"></p><footer><button id="close" type="button">取消</button><button class="primary">保存并应用</button></footer></form></dialog>
+</body>
+</html>

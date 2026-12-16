@@ -1,0 +1,20 @@
+services:
+  ibkr:
+    build: .
+    image: ${IBKR_IMAGE:-ibkr:local}
+    restart: unless-stopped
+    network_mode: host
+    user: "${IBKR_UID:-1000}:${IBKR_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      - IBKR_ADMIN_SECRET
+      - IBKR_LIVE_ACCOUNT
+      - IBKR_LISTEN
+    volumes:
+      - ./data:/data
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
