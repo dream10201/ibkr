@@ -47,8 +47,8 @@ dialog::backdrop{background:#132b3970}
 dialog h2{padding:0 0 15px}
 #gateway .heading{margin:0 0 14px}
 #gateway h2{padding:0}
-#connect button{width:100%}
-#connect button:disabled{opacity:.6;cursor:wait}
+#retry{width:100%}
+#gateway:has(#retry[hidden]) #vncStatus{color:var(--muted)}
 #gateway:has(#screen:not([hidden])){width:min(96vw,1308px,calc(112.5dvh - 72px));padding:14px}
 #screen{aspect-ratio:5/4}
 dialog p{white-space:pre-wrap;color:#a32b20;overflow-wrap:anywhere}

@@ -31,15 +31,14 @@ account = "DU0000000"
 mode = "dry_run"
 ```
 
-在 `secrets/` 下创建所需文件，每个文件只写一行，用户名和密码不能含空白字符。仅允许运行容器的用户读取这些文件。
+手动登录时可留空 `secrets/` 目录。自动登录时在目录下同时创建以下两个文件，每个文件只写一行，用户名和密码不能含空白字符。仅允许运行容器的用户读取这些文件。
 
 | 文件 | 用途 |
 | --- | --- |
 | `ibkr_username` | IBKR 登录用户名，与账户编号分开填写 |
-| `ibkr_password` | 登录密码，与用户名同时提供时自动提交登录 |
-| `ibkr_vnc` | 8 位英文字母或数字，提供后在交易面板启用 noVNC |
+| `ibkr_password` | IBKR 登录密码 |
 
-首次使用建议设置 VNC 密码。仅提供 `ibkr_vnc` 时，可在浏览器中手动登录。多种二次验证方式并存时，可以用环境变量 `IBKR_2FA_DEVICE` 指定登录窗口中显示的完整选项名称。按提示在手机上确认 IB Key，或在 Gateway 窗口输入当次验证码。
+多种二次验证方式并存时，可以用环境变量 `IBKR_2FA_DEVICE` 指定登录窗口中显示的完整选项名称。按提示在手机上确认 IB Key，或在 Gateway 窗口输入当次验证码。
 
 内置网关按纽约时间每天 23:45 自动重启，周日 11:00 重新发起登录。IBKR 可能要求本人重新认证，参见[网关认证说明](https://www.interactivebrokers.com/docs/third-party-integrations/tws-settings/daily-weekly-reauthentication)。
 
@@ -65,9 +64,9 @@ podman run -d --name ibkr --restart unless-stopped \
   ghcr.io/dream10201/ibkr:latest
 ```
 
-打开 [交易面板](http://127.0.0.1:20017)，确认连接状态、持仓、报价时间和当前决策。使用内置网关且启动时已提供 `ibkr_vnc` 时，点击右上角的**网关窗口**，输入 VNC 密码即可查看和操作 IB Gateway。关闭窗口只会断开浏览器连接。
+打开 [交易面板](http://127.0.0.1:20017)，确认连接状态、持仓、报价时间和当前决策。使用内置网关时，点击右上角的**网关窗口**即可手动登录和操作 IB Gateway。关闭窗口只会断开浏览器连接。
 
-noVNC 与面板共用端口，无需映射 5900。在 NAS 上运行时，可从本地电脑通过 SSH 转发面板端口。使用 HTTPS 反向代理时，请保留原始 `Host` 并为 `/api/vnc` 启用 WebSocket 转发。
+网关窗口沿用面板的访问权限，无需单独的 VNC 密码。容器内通过 Unix 套接字连接，不监听 5900 端口。使用 OAuth 反向代理时，需保护整个面板和 `/api/vnc` 的 WebSocket 握手，保留原始 `Host`，并限制直接访问面板端口。也可从本地电脑通过 SSH 转发面板端口。
 
 ```bash
 ssh -N -L 20017:127.0.0.1:20017 user@nas
@@ -108,7 +107,7 @@ ssh -N -L 20017:127.0.0.1:20017 user@nas
 
 ## 面板与配置
 
-面板默认只读，监听地址由 `IBKR_LISTEN` 指定。设置至少 16 个可见 ASCII 字符的 `IBKR_ADMIN_SECRET` 后，面板要求登录，API 使用 `X-Admin-Secret` 请求头。不要将面板或 VNC 直接暴露到公网。
+面板监听地址由 `IBKR_LISTEN` 指定。默认禁止通过面板修改策略配置，仍可操作内置网关。设置至少 16 个可见 ASCII 字符的 `IBKR_ADMIN_SECRET` 后，面板要求登录并允许编辑配置，API 使用 `X-Admin-Secret` 请求头。不要将面板直接暴露到公网。
 
 | 接口 | 用途 |
 | --- | --- |

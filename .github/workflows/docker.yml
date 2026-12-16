@@ -85,7 +85,6 @@ jobs:
         run: |
           sed -i 's/^embedded = false/embedded = true/' data/config.toml
           mkdir secrets
-          openssl rand -hex 4 > secrets/ibkr_vnc
           echo offlinefixture > secrets/ibkr_username
           openssl rand -hex 8 > secrets/ibkr_password
           docker run -d --name gateway --network none --read-only --tmpfs /tmp:rw,mode=1777 \
@@ -99,7 +98,14 @@ jobs:
           done
           docker logs gateway 2>&1 | grep -Fxq 'IB Gateway 用户目录 /data/gateway'
           docker logs gateway 2>&1 | grep -qF 'IB Gateway 已触发模拟盘登录'
-          docker exec gateway bash -c 'head -c 3 </dev/tcp/127.0.0.1/5900' | grep -q RFB
+          docker exec gateway perl -MIO::Socket::UNIX -e '
+            alarm 5;
+            my $vnc = IO::Socket::UNIX->new(Peer => "/dev/shm/ibkr-vnc.sock") or die $!;
+            <$vnc> eq "RFB 003.008\n" or die "Expected RFB 3.8";
+            print $vnc "RFB 003.008\n";
+            read($vnc, my $types, 2) == 2 or die "Missing VNC security types";
+            $types eq "\x01\x01" or die "Expected passwordless VNC";
+          '
       - uses: docker/login-action@v4
         if: github.event_name != 'pull_request'
         with:

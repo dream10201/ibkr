@@ -32,8 +32,7 @@
 <dialog id="login"><form><h2>管理面板</h2><label>管理密钥<input id="secret" type="password" autocomplete="current-password" required></label><p role="alert"></p><button class="primary">登录</button></form></dialog>
 <dialog id="gateway" aria-labelledby="gatewayTitle">
 <div class="heading"><h2 id="gatewayTitle">IB Gateway</h2><button id="disconnect">关闭</button></div>
-<form id="connect"><label>VNC 密码<input id="password" type="password" autocomplete="off" pattern="[A-Za-z0-9]{8}" maxlength="8" title="8 位英文字母或数字" required autofocus></label>
-<p id="vncStatus" role="status"></p><button class="primary" disabled>连接</button></form>
+<p id="vncStatus" role="status"></p><button id="retry" class="primary" hidden>重新连接</button>
 <div id="screen" hidden></div>
 </dialog>
 <dialog id="editor"><form><h2>策略配置</h2><label>config.toml<textarea spellcheck="false" id="raw" required></textarea></label><small>保存后将重新连接并核对订单。更改策略参数会撤销对应的旧挂单。</small><p role="alert"></p><footer><button id="close" type="button">取消</button><button class="primary">保存并应用</button></footer></form></dialog>

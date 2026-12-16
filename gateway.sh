@@ -30,8 +30,6 @@ password=
 if [[ -e $secrets/ibkr_username || -e $secrets/ibkr_password ]]; then
     username=$(read_setting "$secrets/ibkr_username")
     password=$(read_setting "$secrets/ibkr_password")
-elif [[ ! -e $secrets/ibkr_vnc ]]; then
-    fail "内置网关需要 ibkr_username 和 ibkr_password，或通过 ibkr_vnc 手动登录"
 fi
 cat > "$runtime/login.ini" <<EOF_CONFIG
 IbLoginId=$username
@@ -46,11 +44,8 @@ CommandServerPort=0
 EOF_CONFIG
 unset username password
 
-if [[ -e $secrets/ibkr_vnc ]]; then
-    [[ $(read_setting "$secrets/ibkr_vnc") =~ ^[a-zA-Z0-9]{8}$ ]] || fail "ibkr_vnc 必须为 8 位英文字母或数字"
-    x11vnc -localhost -listen 127.0.0.1 -no6 -rfbport 5900 -forever -noremote \
-        -noclipboard -passwdfile "$secrets/ibkr_vnc" -quiet &
-fi
+x11vnc -unixsock /dev/shm/ibkr-vnc.sock -rfbport 0 -no6 -nopw \
+    -forever -noremote -noclipboard -quiet &
 
 export JDK_JAVA_OPTIONS="-Duser.home=$HOME"
 bash /opt/ibc/scripts/ibcstart.sh standalone --gateway --tws-path=/opt/Jts \

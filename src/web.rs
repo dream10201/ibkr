@@ -15,8 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{env, time::Duration};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
+    net::TcpListener,
     sync::{mpsc, oneshot, watch},
     time::timeout,
 };
@@ -85,7 +84,7 @@ impl Panel {
                 status: watch::channel(json!({"state":"connecting"})).0,
                 settings: watch::channel(Settings::new(cfg, raw)).0,
                 token,
-                vnc: cfg.broker.embedded && std::path::Path::new("/run/secrets/ibkr_vnc").is_file(),
+                vnc: cfg!(unix) && cfg.broker.embedded,
                 channel,
             },
             rx,
@@ -204,6 +203,7 @@ async fn vnc(
                     return;
                 }
             }
+            #[cfg(unix)]
             if let Err(err) = relay_vnc(&mut socket).await {
                 tracing::debug!("VNC 连接结束：{err}");
             }
@@ -211,8 +211,11 @@ async fn vnc(
         }))
 }
 
+#[cfg(unix)]
 async fn relay_vnc(socket: &mut WebSocket) -> Result<()> {
-    let mut vnc = TcpStream::connect("127.0.0.1:5900").await?;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut vnc = tokio::net::UnixStream::connect("/dev/shm/ibkr-vnc.sock").await?;
     let mut buf = [0; 16384];
     loop {
         tokio::select! {
