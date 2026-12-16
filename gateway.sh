@@ -52,13 +52,14 @@ if [[ -e $secrets/ibkr_vnc ]]; then
         -noclipboard -passwdfile "$secrets/ibkr_vnc" -quiet &
 fi
 
-# Only forward known lifecycle messages. Gateway diagnostics may contain account data.
-export JAVA_TOOL_OPTIONS="-Duser.home=$HOME"
+export JDK_JAVA_OPTIONS="-Duser.home=$HOME"
 bash /opt/ibc/scripts/ibcstart.sh standalone --gateway --tws-path=/opt/Jts \
     --tws-settings-path="$HOME" --ibc-path=/opt/ibc --ibc-ini="$runtime/login.ini" \
     --java-path=/opt/Jts/ibgateway/standalone/jre/bin > >(
+    # Gateway diagnostics may contain account data.
     while IFS= read -r line; do
         case "$line" in
+            "user.home = $HOME") echo "IB Gateway 用户目录 $HOME" ;;
             *'Login dialog WINDOW_OPENED'*) echo "IB Gateway 登录窗口已就绪 ($1)" ;;
             *'Click button: Paper Log In'*) echo 'IB Gateway 已触发模拟盘登录' ;;
             *'Second Factor Authentication'*) echo 'IB Gateway 等待二次验证' ;;

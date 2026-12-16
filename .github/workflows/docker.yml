@@ -97,6 +97,7 @@ jobs:
             test "$(docker inspect -f '{{.State.Running}}' gateway)" = true
             sleep 1
           done
+          docker logs gateway 2>&1 | grep -Fxq 'IB Gateway 用户目录 /data/gateway'
           docker logs gateway 2>&1 | grep -qF 'IB Gateway 已触发模拟盘登录'
           docker exec gateway bash -c 'head -c 3 </dev/tcp/127.0.0.1/5900' | grep -q RFB
       - uses: docker/login-action@v4
